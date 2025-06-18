@@ -24,11 +24,7 @@ pub enum ColorType {
 
 impl ColorType {
     /// Returns the number of samples used per pixel encoded in this way.
-    pub fn samples(self) -> usize {
-        self.samples_u8().into()
-    }
-
-    pub(crate) fn samples_u8(self) -> u8 {
+    pub fn samples(self) -> u8 {
         use self::ColorType::*;
         match self {
             Grayscale | Indexed => 1,
@@ -52,19 +48,19 @@ impl ColorType {
 
     pub(crate) fn checked_raw_row_length(self, depth: BitDepth, width: u32) -> Option<usize> {
         // No overflow can occur in 64 bits, we multiply 32-bit with 5 more bits.
-        let bits = u64::from(width) * u64::from(self.samples_u8()) * u64::from(depth.into_u8());
+        let bits = u64::from(width) * u64::from(self.samples()) * u64::from(depth.into_u8());
         TryFrom::try_from(1 + (bits + 7) / 8).ok()
     }
 
-    pub(crate) fn raw_row_length_from_width(self, depth: BitDepth, width: u32) -> usize {
-        let samples = width as usize * self.samples();
+    pub(crate) fn raw_row_length_from_width(self, depth: BitDepth, width: u32) -> u64 {
+        let samples = u64::from(width) * u64::from(self.samples());
         1 + match depth {
             BitDepth::Sixteen => samples * 2,
             BitDepth::Eight => samples,
             subbyte => {
-                let samples_per_byte = 8 / subbyte as usize;
+                let samples_per_byte = 8 / subbyte as u64;
                 let whole = samples / samples_per_byte;
-                let fract = usize::from(samples % samples_per_byte > 0);
+                let fract = u64::from(samples % samples_per_byte > 0);
                 whole + fract
             }
         }
@@ -80,14 +76,15 @@ impl ColorType {
             || (bit_depth == BitDepth::Sixteen && self == ColorType::Indexed)
     }
 
-    pub(crate) fn bits_per_pixel(&self, bit_depth: BitDepth) -> usize {
-        self.samples() * bit_depth as usize
+    pub(crate) fn bits_per_pixel(&self, bit_depth: BitDepth) -> u8 {
+        // at most 16*4 = 64, will never overflow
+        self.samples() * bit_depth as u8
     }
 
-    pub(crate) fn bytes_per_pixel(&self, bit_depth: BitDepth) -> usize {
+    pub(crate) fn bytes_per_pixel(&self, bit_depth: BitDepth) -> u8 {
         // If adjusting this for expansion or other transformation passes, remember to keep the old
         // implementation for bpp_in_prediction, which is internal to the png specification.
-        self.samples() * ((bit_depth as usize + 7) >> 3)
+        self.samples() * ((bit_depth as u8 + 7) >> 3)
     }
 }
 
@@ -764,12 +761,12 @@ impl Info<'_> {
     }
 
     /// Returns the number of bits per pixel.
-    pub fn bits_per_pixel(&self) -> usize {
+    pub fn bits_per_pixel(&self) -> u8 {
         self.color_type.bits_per_pixel(self.bit_depth)
     }
 
     /// Returns the number of bytes per pixel.
-    pub fn bytes_per_pixel(&self) -> usize {
+    pub fn bytes_per_pixel(&self) -> u8 {
         // If adjusting this for expansion or other transformation passes, remember to keep the old
         // implementation for bpp_in_prediction, which is internal to the png specification.
         self.color_type.bytes_per_pixel(self.bit_depth)
@@ -783,16 +780,19 @@ impl Info<'_> {
     /// has the consequence that the number of possible values is rather small. To make this fact
     /// more obvious in the type system and the optimizer we use an explicit enum here.
     pub(crate) fn bpp_in_prediction(&self) -> BytesPerPixel {
-        BytesPerPixel::from_usize(self.bytes_per_pixel())
+        BytesPerPixel::from_usize(usize::from(self.bytes_per_pixel()))
     }
 
     /// Returns the number of bytes needed for one deinterlaced image.
-    pub fn raw_bytes(&self) -> usize {
-        self.height as usize * self.raw_row_length()
+    /// 
+    /// If the image metadata indicates the number of bytes to store the image
+    /// is greater than `u64::MAX`, then `u64::MAX` is returned.
+    pub fn raw_bytes(&self) -> u64 {
+        u64::from(self.height).saturating_mul(self.raw_row_length())
     }
 
     /// Returns the number of bytes needed for one deinterlaced row.
-    pub fn raw_row_length(&self) -> usize {
+    pub fn raw_row_length(&self) -> u64 {
         self.raw_row_length_from_width(self.width)
     }
 
@@ -802,7 +802,7 @@ impl Info<'_> {
     }
 
     /// Returns the number of bytes needed for one deinterlaced row of width `width`.
-    pub fn raw_row_length_from_width(&self, width: u32) -> usize {
+    pub fn raw_row_length_from_width(&self, width: u32) -> u64 {
         self.color_type
             .raw_row_length_from_width(self.bit_depth, width)
     }
@@ -935,7 +935,7 @@ pub(crate) enum ParameterErrorKind {
     /// Even though the size is calculated from image data, this does counts as a parameter error
     /// because they must react to a value produced by this library, which can have been subjected
     /// to limits.
-    ImageBufferSize { expected: usize, actual: usize },
+    ImageBufferSize { expected: u64, actual: usize },
     /// A bit like return `None` from an iterator.
     /// We use it to differentiate between failing to seek to the next image in a sequence and the
     /// absence of a next image. This is an error of the caller because they should have checked

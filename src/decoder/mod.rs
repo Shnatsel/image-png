@@ -55,8 +55,8 @@ impl OutputInfo {
     /// Returns the size needed to hold a decoded frame
     /// If the output buffer was larger then bytes after this count should be ignored. They may
     /// still have been changed.
-    pub fn buffer_size(&self) -> usize {
-        self.line_size * self.height as usize
+    pub fn buffer_size(&self) -> u64 {
+        self.line_size as u64 * self.height as u64
     }
 }
 
@@ -629,14 +629,16 @@ impl<R: BufRead + Seek> Reader<R> {
 
     /// Returns the number of bytes required to hold a deinterlaced image frame
     /// that is decoded using the given input transformations.
-    pub fn output_buffer_size(&self) -> usize {
+    /// 
+    /// If it exceeds u64::MAX, then `u64::MAX` is returned.
+    pub fn output_buffer_size(&self) -> u64 {
         let (width, height) = self.info().size();
         let size = self.output_line_size(width);
-        size * height as usize
+        u64::from(size).saturating_mul(u64::from(height))
     }
 
     /// Returns the number of bytes required to hold a deinterlaced row.
-    pub fn output_line_size(&self, width: u32) -> usize {
+    pub fn output_line_size(&self, width: u32) -> u64 {
         let (color, depth) = self.output_color_type();
         color.raw_row_length_from_width(depth, width) - 1
     }

@@ -498,18 +498,18 @@ impl PartialInfo {
     }
 
     fn bpp_in_prediction(&self) -> BytesPerPixel {
-        BytesPerPixel::from_usize(self.bytes_per_pixel())
+        BytesPerPixel::from_usize(usize::from(self.bytes_per_pixel()))
     }
 
-    fn bytes_per_pixel(&self) -> usize {
+    fn bytes_per_pixel(&self) -> u8 {
         self.color_type.bytes_per_pixel(self.bit_depth)
     }
 
-    fn raw_row_length(&self) -> usize {
+    fn raw_row_length(&self) -> u64 {
         self.raw_row_length_from_width(self.width)
     }
 
-    fn raw_row_length_from_width(&self, width: u32) -> usize {
+    fn raw_row_length_from_width(&self, width: u32) -> u64 {
         self.color_type
             .raw_row_length_from_width(self.bit_depth, width)
     }
@@ -744,19 +744,19 @@ impl<W: Write> Writer<W> {
 
         self.validate_new_image()?;
 
-        let width: usize;
-        let height: usize;
+        let width: u32;
+        let height: u32;
         if let Some(ref mut fctl) = self.info.frame_control {
-            width = fctl.width as usize;
-            height = fctl.height as usize;
+            width = fctl.width;
+            height = fctl.height;
         } else {
-            width = self.info.width as usize;
-            height = self.info.height as usize;
+            width = self.info.width;
+            height = self.info.height;
         }
 
-        let in_len = self.info.raw_row_length_from_width(width as u32) - 1;
-        let data_size = in_len * height;
-        if data_size != data.len() {
+        let in_len = self.info.raw_row_length_from_width(width) - 1;
+        let data_size = in_len.saturating_mul(u64::from(height));
+        if data_size != data.len() as u64 {
             return Err(EncodingError::Parameter(
                 ParameterErrorKind::ImageBufferSize {
                     expected: data_size,
@@ -765,6 +765,8 @@ impl<W: Write> Writer<W> {
                 .into(),
             ));
         }
+        // we've just checked that data_len fits into a usize by comparing against data.len()
+        let in_len = in_len as usize;
 
         let prev = vec![0; in_len];
         let mut prev = prev.as_slice();
@@ -796,7 +798,7 @@ impl<W: Write> Writer<W> {
 
                 let compressed = compressor.finish()?.into_inner();
                 if compressed.len()
-                    > fdeflate::StoredOnlyCompressor::<()>::compressed_size((in_len + 1) * height)
+                    > fdeflate::StoredOnlyCompressor::<()>::compressed_size((in_len + 1) * height as usize)
                 {
                     // Write uncompressed data since the result from fast compression would take
                     // more space than that.
@@ -1194,21 +1196,23 @@ impl<'a, W: Write> ChunkWriter<'a, W> {
     /// This is used by the `StreamWriter` to know when the scanline ends
     /// so it can filter compress it and also to know when to start
     /// the next one
-    fn next_frame_info(&self) -> (usize, usize) {
+    ///
+    /// If the image size works out to more than `u64::MAX`, then `u64::MAX` is returned.
+    fn next_frame_info(&self) -> (u64, u64) {
         let wrt = self.writer.deref();
 
-        let width: usize;
-        let height: usize;
+        let width: u32;
+        let height: u32;
         if let Some(fctl) = wrt.info.frame_control {
-            width = fctl.width as usize;
-            height = fctl.height as usize;
+            width = fctl.width;
+            height = fctl.height;
         } else {
-            width = wrt.info.width as usize;
-            height = wrt.info.height as usize;
+            width = wrt.info.width;
+            height = wrt.info.height;
         }
 
-        let in_len = wrt.info.raw_row_length_from_width(width as u32) - 1;
-        let data_size = in_len * height;
+        let in_len = wrt.info.raw_row_length_from_width(width) - 1;
+        let data_size = in_len.saturating_mul(u64::from(height));
 
         (in_len, data_size)
     }

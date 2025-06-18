@@ -135,7 +135,7 @@ where
 }
 
 fn expand_trns_line(input: &[u8], output: &mut [u8], info: &Info) {
-    let channels = info.color_type.samples();
+    let channels = usize::from(info.color_type.samples());
     let trns = info.trns.as_deref();
     for (input, output) in input
         .chunks_exact(channels)
@@ -147,7 +147,7 @@ fn expand_trns_line(input: &[u8], output: &mut [u8], info: &Info) {
 }
 
 fn expand_trns_line16(input: &[u8], output: &mut [u8], info: &Info) {
-    let channels = info.color_type.samples();
+    let channels = usize::from(info.color_type.samples());
     let trns = info.trns.as_deref();
     for (input, output) in input
         .chunks_exact(channels * 2)
@@ -165,7 +165,7 @@ fn expand_trns_line16(input: &[u8], output: &mut [u8], info: &Info) {
 }
 
 fn expand_trns_and_strip_line16(input: &[u8], output: &mut [u8], info: &Info) {
-    let channels = info.color_type.samples();
+    let channels = usize::from(info.color_type.samples());
     let trns = info.trns.as_deref();
     for (input, output) in input
         .chunks_exact(channels * 2)
